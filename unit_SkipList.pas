@@ -3,12 +3,11 @@ unit unit_SkipList;
 interface
 
 uses
-SysUtils, Math;
-
+  SysUtils;
 
 const
   MaxLevel = 16;    // ~lg(MaxInt)
-  p = 0.5;         // 1/4
+  SkipProbability = 0.5;  // probability of promoting a node to the next level
 
 type
 
@@ -20,10 +19,13 @@ type
     Data: string;
   end;
 
+  TNodeArray = array[0..MaxLevel - 1] of PNode;
+
   TSkipList = class
   private
     FHead, FTail: PNode;
     FLevel : Byte;
+    FCount : Integer;
 
     FCurrent: PNode;
 
@@ -31,7 +33,7 @@ type
     function RandomLevel: Integer;
     procedure DeleteNode(var x: PNode);
     function GetEOF: Boolean;
-  published
+  public
     constructor Create;
     destructor  Destroy; override;
 
@@ -43,6 +45,7 @@ type
     function  Value: string;
 
     property EOF: Boolean read GetEOF;
+    property Count: Integer read FCount;
   end;
 
 implementation
@@ -50,12 +53,16 @@ implementation
 { TSkipList }
 
 constructor TSkipList.Create;
+var
+  i: Integer;
 begin
   inherited;
-  FHead := MakeNode(1, -MaxInt);
-  FTail := MakeNode(1, MaxInt);
-  FHead.Next[0] := FTail;
-  FLevel  := 1;
+  FHead := MakeNode(MaxLevel, -MaxInt);
+  FTail := MakeNode(MaxLevel, MaxInt);
+  for i := 0 to MaxLevel - 1 do
+    FHead.Next[i] := FTail;
+  FLevel := 1;
+  FCount := 0;
 
   {$IFDEF DEBUG}
     FHead.Data := 'BEGIN';
@@ -67,13 +74,12 @@ procedure TSkipList.Delete(AKey: Integer);
 var
   i: Integer;
   x: PNode;
-  Left: array of PNode;
+  Left: TNodeArray;
 begin
-  SetLength(Left, FLevel);
   x := FHead;
-  for I := FLevel - 1 downto 0 do
+  for i := FLevel - 1 downto 0 do
   begin
-    while (High(x.Next) >= i) and (x.Next[i].key < AKey) do
+    while x.Next[i].Key < AKey do
       x := x.Next[i];
     Left[i] := x;
   end;
@@ -81,23 +87,23 @@ begin
   x := x.Next[0];
   if x.Key = AKey then
   begin
-    for I := 0 to FLevel - 1 do
+    for i := 0 to FLevel - 1 do
     begin
       if Left[i].Next[i] <> x then Break;
-      Left[i].next[i] := x.Next[i];
+      Left[i].Next[i] := x.Next[i];
     end;
 
     DeleteNode(x);
+    Dec(FCount);
 
     while (FLevel > 1) and (FHead.Next[FLevel - 1] = FTail) do
       Dec(FLevel);
-    SetLength(FHead.Next, FLevel);
   end;
 end;
 
 procedure TSkipList.DeleteNode(var x: PNode);
 begin
-  SetLength(x.next, 0);
+  SetLength(x.Next, 0);
   Dispose(x);
 end;
 
@@ -132,13 +138,12 @@ procedure TSkipList.Insert(AKey: Integer;const NewValue: string);
 var
   i, lvl: Integer;
   x: PNode;
-  Left: array of PNode;
+  Left: TNodeArray;
 begin
-  SetLength(Left, FLevel);
   x := FHead;
-  for I := FLevel - 1 downto 0 do
+  for i := FLevel - 1 downto 0 do
   begin
-    while (High(x.Next) >= i) and (x.Next[i].key < AKey) do
+    while x.Next[i].Key < AKey do
       x := x.Next[i];
     Left[i] := x;
   end;
@@ -154,32 +159,25 @@ begin
 
     if lvl > FLevel then
     begin
-      SetLength(FHead.Next, lvl);
-      SetLength(Left, lvl);
-      for I := FLevel + 1 to lvl do
-      begin
-        FHead.Next[i - 1] := FTail;
-        Left[i - 1] := FHead;
-      end;
+      for i := FLevel to lvl - 1 do
+        Left[i] := FHead;
       FLevel := lvl;
     end;
 
-    for I := 0 to High(x.Next) do
+    for i := 0 to lvl - 1 do
     begin
       x.Next[i] := Left[i].Next[i];
-      Left[i].next[i] := x;
+      Left[i].Next[i] := x;
     end;
+
+    Inc(FCount);
   end;
 end;
 
 function TSkipList.MakeNode(lvl, Value: Integer):PNode;
-var
-  i: Integer;
 begin
   Result := New(PNode);
   SetLength(Result.Next, lvl);
-  for i:= 0 to lvl - 1 do
-    Result.Next[i] := nil;
   Result.Key := Value;
 end;
 
@@ -191,7 +189,7 @@ end;
 function TSkipList.RandomLevel: Integer;
 begin
   Result := 1;
-  while (Random(100)/100 < p) and (Result < MaxLevel) do
+  while (Random(2) = 0) and (Result < MaxLevel) do
     Inc(Result);
 end;
 
@@ -201,16 +199,20 @@ var
   x: PNode;
 begin
   x := FHead;
-  for I := FLevel - 1 downto 0 do
-    while (High(x.Next) >= i) and (x.Next[i].key < AKey) do
+  for i := FLevel - 1 downto 0 do
+    while x.Next[i].Key < AKey do
       x := x.Next[i];
   x := x.Next[0];
   if x.Key = AKey then
-    FCurrent := x
+  begin
+    FCurrent := x;
+    Result := x.Data;
+  end
   else
+  begin
     FCurrent := nil;
-
-  Result := x.Data;
+    Result := '';
+  end;
 end;
 
 function TSkipList.Value: string;
